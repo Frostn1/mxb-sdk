@@ -175,7 +175,10 @@ const outputs = [
 let different = false;
 for (const [file, content] of outputs) {
   const old = await readFile(file, "utf8").catch(() => "");
-  if (old.replaceAll("\r\n", "\n") === content) continue;
+  // A Windows checkout may hold the file with CRLF line endings (core.autocrlf); that is the
+  // same content, so line endings are not compared.
+  const lf = (text) => text.split("\r\n").join("\n");
+  if (lf(old) === lf(content)) continue;
   different = true;
   if (process.argv.includes("--check")) console.error(`${path.relative(root, file)} is out of date`);
   else {

@@ -16,6 +16,7 @@ test("REST API works with the real client", async () => {
   expect((await sdk.events()).events.length).toBeGreaterThan(0);
   expect((await sdk.laps()).length).toBeGreaterThan(0);
   expect((await fetch(`${mock.url}/v1/state`)).status).toBe(401);
+  expect((await fetch(`${mock.url}/v1/state?token=${mock.token}`)).status).toBe(401);
   expect((await fetch(`${mock.url}/v1/state`, { method: "POST", headers: { authorization: `Bearer ${mock.token}` } })).status).toBe(405);
 });
 

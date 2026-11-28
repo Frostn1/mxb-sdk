@@ -51,7 +51,14 @@ async fn stream_delivers_hello_state_event_in_order() {
     let address = listener.local_addr().unwrap();
     std::thread::spawn(move || {
         let (stream, _) = listener.accept().unwrap();
-        let mut socket = tungstenite::accept(stream).unwrap();
+        // Like the hub: the token arrives as the `mxb-token.<token>` subprotocol, echoed back.
+        let echo = |req: &tungstenite::handshake::server::Request, mut resp: tungstenite::handshake::server::Response| {
+            let offered = req.headers().get("sec-websocket-protocol").cloned();
+            assert_eq!(offered.as_ref().and_then(|v| v.to_str().ok()), Some("mxb-token.secret"));
+            resp.headers_mut().insert("sec-websocket-protocol", offered.unwrap());
+            Ok(resp)
+        };
+        let mut socket = tungstenite::accept_hdr(stream, echo).unwrap();
         let old_field = format!("{}{}", "frost", "mod");
         socket.send(tungstenite::Message::Text(format!(r#"{{"type":"hello","schema":1,"sdk":"1.2.0","app":"0.21.0","capabilities":[],"{old_field}":null,"deprecated":[],"rate":20}}"#).into())).unwrap();
         socket.send(tungstenite::Message::Text(format!(r#"{{"type":"state","data":{{"schema":1,"frame":7,"at":1,"source":"live","online":false,"session":null,"local":null,"riders":[],"{old_field}":null}}}}"#).into())).unwrap();

@@ -40,6 +40,7 @@ function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function text(value: unknown, maximum: number): value is string {
+  // eslint-disable-next-line no-control-regex -- control characters are exactly what is refused
   return typeof value === "string" && [...value].length <= maximum && !/[\u0000-\u001f\u007f]/.test(value);
 }
 function relative(value: string): boolean {

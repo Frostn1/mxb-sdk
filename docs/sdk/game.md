@@ -35,9 +35,6 @@ and game-build support.
    curl -H "Authorization: Bearer YOUR_TOKEN" http://127.0.0.1:47820/v1/state
    ```
 
-4. Or open the sample overlay in a browser or an OBS Browser source:
-   `packages/mxb-game/samples/overlay/index.html?token=YOUR_TOKEN`
-
 No game handy? See [Develop without the game](#develop-without-the-game).
 
 ---
@@ -77,9 +74,10 @@ The game's plugin API hands every plugin a lot about everyone on track. The SDK 
 | Other riders crashing (events) | yes | **no** |
 | Your account GUID | no | no |
 
-Online means the game reported a server name for the event. A tool that knew where every rider was
-on track would be a radar the game does not give the player, so `Rider.track` is `null` for everyone
-but you, and crash events are only yours.
+MXB App fails closed: because the live feed has no authoritative offline flag, an empty or missing
+server name, LAN session, or replay is treated as online. A tool that knew where every rider was on
+track would be a radar the game does not give the player, so `Rider.track` is `null` for everyone but
+you, and crash events are only yours unless a test source can authoritatively identify offline data.
 
 Also:
 
@@ -97,8 +95,13 @@ Also:
 
 ## Local API
 
-Base URL `http://127.0.0.1:47820`. Send the token as `Authorization: Bearer <token>`, or as
-`?token=<token>` where a header can't be set (an OBS browser source, a WebSocket in a browser).
+Base URL `http://127.0.0.1:47820`. Send the token as `Authorization: Bearer <token>`. WebSocket
+clients send it as the `Sec-WebSocket-Protocol` value `mxb-token.<token>`; the server echoes that
+protocol in the upgrade response. Tokens are never accepted in URLs.
+
+Native clients normally omit `Origin`. If one is present, it must be exactly
+`http://127.0.0.1:47820` or `http://localhost:47820`; other origins and all CORS preflights are
+rejected with 403, and responses do not include `Access-Control-Allow-Origin`.
 
 | Request | Answer |
 |---|---|
@@ -115,11 +118,12 @@ Errors are JSON `{ "error": "…" }` with 401 (token), 403 (host), 404, 429 (rat
 ### The stream
 
 ```
-ws://127.0.0.1:47820/v1/stream?token=<token>&rate=30&topics=state,events
+ws://127.0.0.1:47820/v1/stream?rate=30&topics=state,events
 ```
 
 - `rate`: frames a second, 1 to 60 (default 20). Events are never throttled.
 - `topics`: `state`, `events` or both (default both).
+- `Sec-WebSocket-Protocol`: `mxb-token.<token>` (required).
 
 Messages are JSON text:
 
@@ -238,7 +242,7 @@ Tools, all read-only:
 
 ## The TypeScript SDK
 
-[`packages/mxb-game`](../../packages/mxb-game/README.md): typed schemas and a client for browsers and Node 22+.
+[`packages/mxb-game`](../../packages/mxb-game/README.md): typed schemas and a client for trusted local runtimes.
 
 ```ts
 import { GameSdk, formatLap } from "@mxb/game";
@@ -259,7 +263,7 @@ Not on npm yet: build it from the repo (`cd packages/mxb-game && bun run build`)
 
 | Sample | |
 |---|---|
-| [`samples/overlay`](../../packages/mxb-game/samples/overlay/index.html) | A 1920×1080 stream overlay: timing tower, place, speed, gear, rpm, pedals, lap timer and an event ticker. One HTML file, transparent background. Query: `token`, `url`, `rows`, `units=mph`. |
+| [`samples/overlay`](../../packages/mxb-game/samples/overlay/index.html) | A protocol-reference 1920×1080 stream overlay. The hardened Origin policy means a local-file/OBS browser source cannot connect directly. |
 | [`extensions/samples/lap-timer`](../../extensions/samples/lap-timer/extension.json) | A lap timer tab inside MXB App |
 | [`samples/node/laps.mjs`](../../packages/mxb-game/samples/node/laps.mjs) | Prints laps, passes and crashes as they happen, and a summary on Ctrl+C |
 

@@ -6,6 +6,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::mpsc;
+use tungstenite::client::IntoClientRequest;
+use tungstenite::http::{header::SEC_WEBSOCKET_PROTOCOL, HeaderValue};
 
 const DEFAULT_URL: &str = "http://127.0.0.1:47820";
 
@@ -68,7 +70,10 @@ pub struct Builder {
 
 impl Default for Builder {
     fn default() -> Self {
-        Self { url: DEFAULT_URL.into(), token: String::new() }
+        Self {
+            url: DEFAULT_URL.into(),
+            token: String::new(),
+        }
     }
 }
 
@@ -131,7 +136,10 @@ impl Client {
 
     async fn response<T: DeserializeOwned>(response: reqwest::Response) -> Result<T, Error> {
         let status = response.status();
-        let bytes = response.bytes().await.map_err(|error| Error::Http(error.to_string()))?;
+        let bytes = response
+            .bytes()
+            .await
+            .map_err(|error| Error::Http(error.to_string()))?;
         if !status.is_success() {
             let detail = serde_json::from_slice::<ErrorBody>(&bytes)
                 .ok()
@@ -144,7 +152,10 @@ impl Client {
 
     fn compatible(hello: Hello) -> Result<Hello, Error> {
         if hello.schema != SCHEMA_VERSION as i64 {
-            return Err(Error::Incompatible { server: hello.schema, client: SCHEMA_VERSION });
+            return Err(Error::Incompatible {
+                server: hello.schema,
+                client: SCHEMA_VERSION,
+            });
         }
         Ok(hello)
     }
@@ -194,8 +205,9 @@ impl Client {
         let (tx, rx) = mpsc::channel(128);
         let closed = Arc::new(AtomicBool::new(false));
         let stop = Arc::clone(&closed);
-        let url = stream_url(&self.url, &self.token, &options);
-        std::thread::spawn(move || stream_thread(url, options.reconnect, stop, tx));
+        let url = stream_url(&self.url, &options);
+        let token = self.token.clone();
+        std::thread::spawn(move || stream_thread(url, token, options.reconnect, stop, tx));
         Stream { rx, closed }
     }
 }
@@ -215,7 +227,12 @@ pub struct StreamOptions {
 
 impl Default for StreamOptions {
     fn default() -> Self {
-        Self { rate: 20, state: true, events: true, reconnect: true }
+        Self {
+            rate: 20,
+            state: true,
+            events: true,
+            reconnect: true,
+        }
     }
 }
 
@@ -284,14 +301,21 @@ enum WireMessage {
         capabilities: Vec<crate::types::Capability>,
         deprecated: Vec<crate::types::Deprecation>,
     },
-    State { data: Snapshot },
-    Event { data: serde_json::Value },
+    State {
+        data: Snapshot,
+    },
+    Event {
+        data: serde_json::Value,
+    },
 }
 
-fn stream_url(base: &str, token: &str, options: &StreamOptions) -> String {
-    let scheme = if base.starts_with("https://") { "wss://" } else { "ws://" };
+fn stream_url(base: &str, options: &StreamOptions) -> String {
+    let scheme = if base.starts_with("https://") {
+        "wss://"
+    } else {
+        "ws://"
+    };
     let rest = base.split_once("://").map(|(_, rest)| rest).unwrap_or(base);
-    let token: String = url::form_urlencoded::byte_serialize(token.as_bytes()).collect();
     let topics = match (options.state, options.events) {
         (true, true) => "state,events",
         (true, false) => "state",
@@ -299,13 +323,14 @@ fn stream_url(base: &str, token: &str, options: &StreamOptions) -> String {
         (false, false) => "",
     };
     format!(
-        "{scheme}{rest}/v1/stream?token={token}&rate={}&topics={topics}",
+        "{scheme}{rest}/v1/stream?rate={}&topics={topics}",
         options.rate.clamp(1, 60)
     )
 }
 
 fn stream_thread(
     url: String,
+    token: String,
     reconnect: bool,
     closed: Arc<AtomicBool>,
     tx: mpsc::Sender<Message>,
@@ -313,7 +338,17 @@ fn stream_thread(
     let mut delay = Duration::from_millis(500);
     let mut connected_once = false;
     while !closed.load(Ordering::Relaxed) {
-        match tungstenite::connect(url.as_str()) {
+        let request = url.as_str().into_client_request().and_then(|mut request| {
+            let raw_protocol = format!("mxb-token.{token}");
+            let protocol = HeaderValue::from_bytes(raw_protocol.as_bytes())
+                .map_err(|error| tungstenite::Error::HttpFormat(error.into()))?;
+            request
+                .headers_mut()
+                .insert(SEC_WEBSOCKET_PROTOCOL, protocol);
+            Ok(request)
+        });
+        let connected = request.and_then(tungstenite::connect);
+        match connected {
             Ok((mut socket, _)) => {
                 let restored = connected_once;
                 let mut compatible = false;
@@ -339,9 +374,18 @@ fn stream_thread(
                         }
                     };
                     let message = match wire {
-                        WireMessage::Hello { schema, sdk, app, capabilities, deprecated } => {
+                        WireMessage::Hello {
+                            schema,
+                            sdk,
+                            app,
+                            capabilities,
+                            deprecated,
+                        } => {
                             if schema != SCHEMA_VERSION as i64 {
-                                let error = Error::Incompatible { server: schema, client: SCHEMA_VERSION };
+                                let error = Error::Incompatible {
+                                    server: schema,
+                                    client: SCHEMA_VERSION,
+                                };
                                 let _ = tx.blocking_send(Message::Disconnected(error.to_string()));
                                 return;
                             }
@@ -351,7 +395,13 @@ fn stream_thread(
                             if restored && tx.blocking_send(Message::Reconnected).is_err() {
                                 return;
                             }
-                            Message::Hello(Hello { schema, sdk, app, capabilities, deprecated })
+                            Message::Hello(Hello {
+                                schema,
+                                sdk,
+                                app,
+                                capabilities,
+                                deprecated,
+                            })
                         }
                         WireMessage::State { data } => Message::State(data),
                         WireMessage::Event { data } => match serde_json::from_value(data) {
@@ -378,4 +428,3 @@ fn stream_thread(
         delay = (delay * 2).min(Duration::from_secs(10));
     }
 }
-

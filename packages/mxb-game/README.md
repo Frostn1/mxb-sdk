@@ -1,6 +1,6 @@
 # @mxb/game
 
-Live MX Bikes data through MXB App's Game SDK: typed schemas, a client for browsers and Node 22+,
+Live MX Bikes data through MXB App's Game SDK: typed schemas, a client for trusted local runtimes,
 and a compatibility command for the MCP bridge. Read-only, and fair online.
 
 Full reference: [docs/sdk/game.md](../../docs/sdk/game.md). Versioning, compatibility, and the
@@ -54,7 +54,7 @@ bun test
 
 ## Samples
 
-- `samples/overlay/index.html`: a stream overlay for OBS (`?token=…`)
+- `samples/overlay/index.html`: protocol reference for a WebSocket overlay host
 - `samples/node/laps.mjs`: laps, passes and crashes in a terminal
 - `samples/node/session-logger.mjs`: lap CSV, final results, and optional local telemetry
 - `samples/node/discord-laps.mjs`: personal bests and final timing through a Discord webhook
