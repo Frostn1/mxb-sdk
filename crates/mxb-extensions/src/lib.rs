@@ -330,8 +330,9 @@ pub fn read_zip(bytes: &[u8]) -> Result<BTreeMap<String, Vec<u8>>> {
         if entry.is_dir() {
             continue;
         }
-        let rel = safe_path(entry.name())
-            .ok_or_else(|| anyhow!("that package contains an unsafe path: {}", entry.name()))?;
+        let name = entry.name()?.into_owned();
+        let rel = safe_path(&name)
+            .ok_or_else(|| anyhow!("that package contains an unsafe path: {name}"))?;
         let rel = rel.to_string_lossy().replace('\\', "/");
         if !ALLOWED_EXTENSIONS.contains(&file_ext(&rel).as_str()) {
             bail!("that package contains a file type extensions may not carry: {rel}");

@@ -2,7 +2,7 @@
   "name": "@mxb/game",
   "version": "1.2.0",
   "description": "Typed client for MXB App's local game endpoint.",
-  "license": "MIT",
+  "license": "MIT OR Apache-2.0",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -21,7 +21,9 @@
     "bin",
     "samples",
     "README.md",
-    "CHANGELOG.md"
+    "CHANGELOG.md",
+    "LICENSE-MIT",
+    "LICENSE-APACHE"
   ],
   "engines": {
     "node": ">=22"

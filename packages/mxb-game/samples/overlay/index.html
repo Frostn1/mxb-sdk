@@ -2,13 +2,11 @@
 <!--
   MX Bikes stream overlay, on MXB App's Game SDK.
 
-  OBS: add a Browser source, tick "Local file", pick this file, and set the URL's query in
-  the source's "URL" field instead if your OBS version asks for a URL:
-    file:///C:/path/to/index.html?token=YOUR_TOKEN
-  Size it 1920x1080. The background is transparent.
+  Protocol reference only: the hardened local API rejects browser pages whose Origin is not
+  the API itself, so a local-file/OBS Browser source cannot connect directly.
 
   Query parameters:
-    token   from MXB App -> Settings -> Game SDK (required)
+    key     from MXB App -> Settings -> Game SDK (required)
     url     the endpoint, default http://127.0.0.1:47820
     rows    how many riders the tower shows, default 10
     units   kmh (default) or mph
@@ -132,7 +130,7 @@
 <script>
 (() => {
   const q = new URLSearchParams(location.search);
-  const token = q.get("token") || "";
+  const token = q.get("key") || "";
   const base = (q.get("url") || "http://127.0.0.1:47820").replace(/\/+$/, "");
   const ROWS = Math.max(3, Math.min(20, Number(q.get("rows")) || 10));
   const MPH = q.get("units") === "mph";
@@ -284,12 +282,12 @@
   }
 
   if (!token) {
-    $("status").textContent = "Add ?token=… from MXB App → Settings → Game SDK";
+    $("status").textContent = "Add ?key=… from MXB App → Settings → Game SDK";
     return;
   }
   let retry = 500;
   function connect() {
-    const ws = new WebSocket(`${base.replace(/^http/, "ws")}/v1/stream?token=${encodeURIComponent(token)}&rate=30`);
+    const ws = new WebSocket(`${base.replace(/^http/, "ws")}/v1/stream?rate=30`, [`mxb-token.${token}`]);
     ws.onopen = () => (retry = 500);
     ws.onmessage = (m) => {
       const msg = JSON.parse(m.data);

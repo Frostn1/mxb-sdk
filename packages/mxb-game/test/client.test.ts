@@ -21,11 +21,15 @@ const lap = { seq: 3, at: 2, type: "lap", local: true, raceNum: 12, lap: 4, time
 const crash = { seq: 4, at: 3, type: "crash", local: true, raceNum: 12 } as GameEvent;
 let streamQuery = "";
 
-const server = Bun.serve<{ url: string }>({
+const server = Bun.serve<{ token: string }>({
   port: 0,
   fetch(req, srv) {
     const url = new URL(req.url);
-    const supplied = req.headers.get("authorization")?.replace("Bearer ", "") ?? url.searchParams.get("token");
+    const protocol = req.headers.get("sec-websocket-protocol")
+      ?.split(",")
+      .map((value) => value.trim())
+      .find((value) => value.startsWith("mxb-token."));
+    const supplied = req.headers.get("authorization")?.replace("Bearer ", "") ?? protocol?.slice("mxb-token.".length);
     const auth = supplied === TOKEN || supplied === INCOMPATIBLE_TOKEN;
     if (url.pathname === "/v1/health") return Response.json({ ok: true });
     if (!auth) return Response.json({ error: "missing or wrong token" }, { status: 401 });
@@ -35,13 +39,16 @@ const server = Bun.serve<{ url: string }>({
     if (url.pathname === "/v1/events") return Response.json({ events: [{ type: "action", detail: "old" }, lap], last: 3 });
     if (url.pathname === "/v1/stream") {
       streamQuery = url.search;
-      return srv.upgrade(req, { data: { url: req.url } }) ? undefined : new Response("no", { status: 400 });
+      return srv.upgrade(req, {
+        data: { token: supplied ?? "" },
+        headers: protocol ? { "Sec-WebSocket-Protocol": protocol } : undefined,
+      }) ? undefined : new Response("no", { status: 400 });
     }
     return Response.json({ error: "not found" }, { status: 404 });
   },
   websocket: {
     open(ws) {
-      const incompatible = new URL(ws.data.url).searchParams.get("token") === INCOMPATIBLE_TOKEN;
+      const incompatible = ws.data.token === INCOMPATIBLE_TOKEN;
       ws.send(JSON.stringify({ type: "hello", schema: incompatible ? 2 : 1, sdk: "1.2.0", app: "test", capabilities: [], [`frost${"mod"}`]: null, deprecated: [], rate: 20 }));
       ws.send(JSON.stringify({ type: "state", data: snapshot }));
       ws.send(JSON.stringify({ type: "event", data: { type: "action", detail: "old" } }));
@@ -101,6 +108,7 @@ test("stream() routes frames, all events, and events of one type", async () => {
   expect(laps).toEqual([95123]);
   expect(streamQuery).toContain("rate=60"); // clamped
   expect(streamQuery).toContain("topics=state,events");
+  expect(streamQuery).not.toContain("token=");
 });
 
 test("formatLap", () => {

@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- a stand-in for the Node types this package does not load */
 type Buffer = any;
 declare const Buffer: any;
 

@@ -78,7 +78,7 @@ export async function startMockServer(opts: MockServerOptions = {}): Promise<Moc
   if (!entries.length || !entries.some((e) => e.kind === "state")) throw new Error("fixture needs at least one state line");
   const duration = Math.max(1, entries.at(-1)!.offsetMs + 500);
   let current = fairState((entries.find((e) => e.kind === "state")! as Extract<FixtureEntry, { kind: "state" }>).data, online);
-  let eventLog: GameEvent[] = [];
+  const eventLog: GameEvent[] = [];
   let laps: LapRecord[] = [];
   let nextSeq = 0;
   let cursor = -1;
@@ -113,13 +113,19 @@ export async function startMockServer(opts: MockServerOptions = {}): Promise<Moc
   const sockets = new Set<Duplex>();
   let actualPort = 0;
   const validHost = (req: IncomingMessage) => req.headers.host === `127.0.0.1:${actualPort}` || req.headers.host === `localhost:${actualPort}`;
-  const authorized = (req: IncomingMessage, url: URL) => req.headers.authorization === `Bearer ${token}` || url.searchParams.get("token") === token;
+  const authorized = (req: IncomingMessage) => req.headers.authorization === `Bearer ${token}`;
+  const websocketProtocol = (req: IncomingMessage) => {
+    const raw = req.headers["sec-websocket-protocol"];
+    const protocols = (Array.isArray(raw) ? raw.join(",") : raw ?? "").split(",").map((value) => value.trim());
+    const protocol = protocols.find((value) => value.startsWith("mxb-token."));
+    return protocol ? { protocol, token: protocol.slice("mxb-token.".length) } : null;
+  };
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
     if (!validHost(req)) return json(res, 403, { error: "forbidden host" });
     if (url.pathname.startsWith("/v1/") && req.method !== "GET") return json(res, 405, { error: "method not allowed" });
     if (url.pathname === "/v1/health") return json(res, 200, { ok: true, schema: SCHEMA_VERSION, sdk: SDK_VERSION, app: "mock" });
-    if ((url.pathname.startsWith("/v1/") || url.pathname === "/mcp") && !authorized(req, url)) return json(res, 401, { error: "missing or wrong token" });
+    if ((url.pathname.startsWith("/v1/") || url.pathname === "/mcp") && !authorized(req)) return json(res, 401, { error: "missing or wrong token" });
     advance();
     if (url.pathname === "/v1/hello" && req.method === "GET") return json(res, 200, hello());
     if (url.pathname === "/v1/state" && req.method === "GET") return json(res, 200, current);
@@ -160,12 +166,13 @@ export async function startMockServer(opts: MockServerOptions = {}): Promise<Moc
     const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
     if (!validHost(req)) return rejectUpgrade(socket, 403);
     if (url.pathname !== "/v1/stream") return rejectUpgrade(socket, 404);
-    if (!authorized(req, url)) return rejectUpgrade(socket, 401);
+    const auth = websocketProtocol(req);
+    if (!auth || auth.token !== token) return rejectUpgrade(socket, 401);
     if (activeSockets >= 16) return rejectUpgrade(socket, 503);
     const key = req.headers["sec-websocket-key"];
     if (typeof key !== "string") return rejectUpgrade(socket, 400);
     const accept = createHash("sha1").update(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
-    socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+    socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\nSec-WebSocket-Protocol: ${auth.protocol}\r\n\r\n`);
     activeSockets++;
     sockets.add(socket);
     const rate = Math.max(1, Math.min(60, Math.round(Number(url.searchParams.get("rate") ?? 20) || 20)));

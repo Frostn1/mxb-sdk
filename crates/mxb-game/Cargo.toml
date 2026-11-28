@@ -3,7 +3,14 @@ name = "mxb-game"
 version = "1.2.0"
 description = "Async Rust client and public types for MXB App's live Game SDK."
 edition = "2021"
-license = "MIT"
+authors = ["Sean Dahan (Frostn1)"]
+license = "MIT OR Apache-2.0"
+readme = "README.md"
+repository = "https://github.com/Frostn1/mxb-sdk"
+homepage = "https://github.com/Frostn1/mxb-sdk"
+documentation = "https://docs.rs/mxb-game"
+keywords = ["mx-bikes", "telemetry", "sdk", "gamedev"]
+categories = ["game-development", "api-bindings"]
 [dependencies]
 futures-util = "0.3"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }

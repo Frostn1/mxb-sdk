@@ -46,8 +46,8 @@ export class GameSdkError extends Error {
 }
 
 /**
- * A client for MXB App's Game SDK endpoint. Works in browsers (an OBS browser source, a web
- * dashboard) and in Node 22+, which have `fetch` and `WebSocket` built in.
+ * A client for MXB App's Game SDK endpoint. Works in trusted local runtimes, including
+ * Node 22+, which has `fetch` and `WebSocket` built in.
  *
  * ```ts
  * const mxb = new GameSdk({ token });
@@ -126,7 +126,7 @@ export class GameSdk {
     const rate = Math.min(60, Math.max(1, Math.round(opts.rate ?? 20)));
     const wsUrl =
       this.url.replace(/^http/, "ws") +
-      `/v1/stream?token=${encodeURIComponent(this.token)}&rate=${rate}&topics=${topics}`;
+      `/v1/stream?rate=${rate}&topics=${topics}`;
     const stateFns = new Set<(s: Snapshot) => void>();
     const eventFns = new Set<{ type?: string; fn: (e: GameEvent) => void }>();
     const statusFns = new Set<(c: boolean, error?: GameSdkError) => void>();
@@ -136,7 +136,7 @@ export class GameSdk {
 
     const connect = () => {
       if (closed) return;
-      ws = new WebSocket(wsUrl);
+      ws = new WebSocket(wsUrl, [`mxb-token.${this.token}`]);
       ws.onopen = () => {
         retry = 500;
       };
